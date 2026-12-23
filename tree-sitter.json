@@ -5,14 +5,7 @@
       "camelcase": "Bash",
       "scope": "source.bash",
       "path": ".",
-      "file-types": [
-        "sh",
-        "bash",
-        ".bashrc",
-        ".bash_profile",
-        "ebuild",
-        "eclass"
-      ],
+      "file-types": ["sh", "bash", ".bashrc", ".bash_profile", "ebuild", "eclass"],
       "injection-regex": "^(shell|bash|sh)$",
       "first-line-regex": "^#!.*\\b(sh|bash|dash)\\b.*$"
     }
@@ -32,15 +25,7 @@
       }
     ],
     "links": {
-      "repository": "https://github.com/tree-sitter/tree-sitter-bash"
+      "repository": "https://github.com/grammar-grove/tree-sitter-bash"
     }
-  },
-  "bindings": {
-    "c": true,
-    "go": true,
-    "node": true,
-    "python": true,
-    "rust": true,
-    "swift": true
   }
 }

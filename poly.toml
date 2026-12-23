@@ -1,0 +1,37 @@
+[discovery]
+exclude = ["src/**", "test/**", "mise.lock"]
+
+[hooks]
+stages = ["pre-commit"]
+
+[hooks.builtin]
+lint = { enabled = true }
+fmt = { enabled = true }
+file_safety = { enabled = true }
+commit = { stages = ["commit-msg"] }
+
+# Grammar DSL files follow upstream style: rule parameters are positional, regexes are tree-sitter tokens rather than
+# JavaScript regexes, and TODOs are inherited. ~keep
+[per_file_ignores]
+"**/grammar.js" = [
+  "require-unicode-regexp",
+  "no-unused-vars",
+  "no-inline-comments",
+  "no-useless-escape",
+  "no-warning-comments",
+  "no-useless-spread",
+  "unicorn/no-useless-spread",
+  "eqeqeq",
+  "no-shadow",
+  "no-dupe-keys",
+  "file-too-long",
+]
+"grammar/**" = [
+  "require-unicode-regexp",
+  "no-unused-vars",
+  "no-inline-comments",
+  "no-useless-escape",
+  "no-warning-comments",
+  "no-dupe-keys",
+  "file-too-long",
+]
