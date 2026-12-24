@@ -4621,7 +4621,7 @@
       "members": [
         {
           "type": "PATTERN",
-          "value": "0[xX]?"
+          "value": "0[xX]"
         },
         {
           "type": "CHOICE",

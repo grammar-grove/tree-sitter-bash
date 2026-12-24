@@ -25,7 +25,8 @@ pins it by commit. Versions are GitHub tags and releases; it is not published to
   `[+-]${flags}o)` as `case` patterns, `[0-9]", "[0-9]` and `*["$chars"]*`. Telling a pattern from a word needs
   unbounded lookahead in the hand-written scanner.
 - Also unparsed: `\( ... \)` grouping inside `[ ... ]`, a `||` or `&&` whose right side follows the heredoc body,
-  `{}` as a default value (`${a:-{}}`), and `<...>;` text in a multi-line `${a:+...}` inside a string.
+  `{}` as a default value (`${a:-{}}`), an octal prefix on an expansion
+  (`$((0$mode))`), and `<...>;` text in a multi-line `${a:+...}` inside a string.
 - Zsh syntax such as `${(k)parameters}` and template placeholders such as `@SHELL_PATH@` in a command are not Bash.
 
 ## Develop
