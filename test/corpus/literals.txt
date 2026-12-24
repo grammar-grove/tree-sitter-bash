@@ -1943,3 +1943,39 @@ echo {1𱡠..2}
       (word)
       (word)
       (word))))
+
+================================================================================
+Variable Expansions: Escaped quotes in removal patterns
+================================================================================
+
+a="${a%\"}" a="${a#\"}"
+b=${b%\"}
+c=${c//\"/y}
+
+--------------------------------------------------------------------------------
+
+(program
+  (variable_assignments
+    (variable_assignment
+      (variable_name)
+      (string
+        (expansion
+          (variable_name)
+          (regex))))
+    (variable_assignment
+      (variable_name)
+      (string
+        (expansion
+          (variable_name)
+          (regex)))))
+  (variable_assignment
+    (variable_name)
+    (expansion
+      (variable_name)
+      (regex)))
+  (variable_assignment
+    (variable_name)
+    (expansion
+      (variable_name)
+      (regex)
+      (word))))

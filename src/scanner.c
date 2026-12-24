@@ -796,7 +796,7 @@ regex:
                 }
                 switch (lexer->lookahead) {
                     case '\\':
-                        state.last_was_escape = true;
+                        state.last_was_escape = !state.last_was_escape;
                         break;
                     case '\0':
                         return false;
@@ -843,14 +843,13 @@ regex:
                         state.last_was_escape = false;
                         continue;
                     case '"':
-                        // Enter or exit a double-quoted string.
-                        if (!state.last_was_escape) {
+                        // Track double quotes so that spaces inside them stay part of
+                        // the pattern. The quote itself is consumed like any other character.
+                        if (!state.last_was_escape && !state.in_single_quote) {
                             state.in_double_quote = !state.in_double_quote;
                         }
-                        advance(lexer);
-                        state.advanced_once = true;
                         state.last_was_escape = false;
-                        continue;
+                        break;
                     default:
                         state.last_was_escape = false;
                         break;
