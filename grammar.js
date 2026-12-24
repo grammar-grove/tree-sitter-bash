@@ -741,7 +741,7 @@ module.exports = grammar({
 
     raw_string: (_) => /'[^']*'/,
 
-    ansi_c_string: (_) => /\$'([^']|\\')*'/,
+    ansi_c_string: (_) => /\$'([^'\\]|\\.)*'/, // older one is /\$'([^']|\\')*'/
 
     number: ($) =>
       choice(
