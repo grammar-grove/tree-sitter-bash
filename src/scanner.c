@@ -83,14 +83,41 @@ static inline void reset_heredoc(Heredoc *heredoc) {
     reset_string(&heredoc->delimiter);
 }
 
-static inline void reset(Scanner *scanner) {
-    for (uint32_t i = 0; i < scanner->heredocs.size; i++) {
-        reset_heredoc(array_get(&scanner->heredocs, i));
+static inline void delete_heredoc(Heredoc *heredoc) {
+    array_delete(&heredoc->current_leading_word);
+    array_delete(&heredoc->delimiter);
+}
+
+// Frees and drops every heredoc past the first `count`.
+static inline void truncate_heredocs(Scanner *scanner, uint32_t count) {
+    while (scanner->heredocs.size > count) {
+        delete_heredoc(array_back(&scanner->heredocs));
+        (void)array_pop(&scanner->heredocs);
     }
+}
+
+static inline void reset(Scanner *scanner) {
+    scanner->last_glob_paren_depth = 0;
+    scanner->ext_was_in_double_quote = false;
+    scanner->ext_saw_outside_quote = false;
+    truncate_heredocs(scanner, 0);
+}
+
+static inline uint32_t serialized_size(const Scanner *scanner) {
+    uint32_t size = 4;
+    for (uint32_t i = 0; i < scanner->heredocs.size; i++) {
+        size += 3 + sizeof(uint32_t) + scanner->heredocs.contents[i].delimiter.size;
+    }
+    return size;
 }
 
 static unsigned serialize(Scanner *scanner, char *buffer) {
     uint32_t size = 0;
+
+    // The scanner never accepts a heredoc that would not fit, so this is a guard only.
+    if (serialized_size(scanner) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) {
+        return 0;
+    }
 
     buffer[size++] = (char)scanner->last_glob_paren_depth;
     buffer[size++] = (char)scanner->ext_was_in_double_quote;
@@ -99,10 +126,6 @@ static unsigned serialize(Scanner *scanner, char *buffer) {
 
     for (uint32_t i = 0; i < scanner->heredocs.size; i++) {
         Heredoc *heredoc = array_get(&scanner->heredocs, i);
-        if (size + 3 + sizeof(uint32_t) + heredoc->delimiter.size >= TREE_SITTER_SERIALIZATION_BUFFER_SIZE) {
-            return 0;
-        }
-
         buffer[size++] = (char)heredoc->is_raw;
         buffer[size++] = (char)heredoc->started;
         buffer[size++] = (char)heredoc->allows_indent;
@@ -126,6 +149,7 @@ static void deserialize(Scanner *scanner, const char *buffer, unsigned length) {
         scanner->ext_was_in_double_quote = buffer[size++];
         scanner->ext_saw_outside_quote = buffer[size++];
         uint32_t heredoc_count = (unsigned char)buffer[size++];
+        truncate_heredocs(scanner, heredoc_count);
         for (uint32_t i = 0; i < heredoc_count; i++) {
             Heredoc *heredoc = NULL;
             if (i < scanner->heredocs.size) {
@@ -162,6 +186,38 @@ static void deserialize(Scanner *scanner, const char *buffer, unsigned length) {
  */
 static inline bool is_metacharacter(int32_t c) {
     return c == '|' || c == '&' || c == ';' || c == '(' || c == ')' || c == '<' || c == '>';
+}
+
+// Encodes a code point as UTF-8 and returns its length.
+static inline uint32_t encode_utf8(int32_t c, char *out) {
+    if (c < 0x80) {
+        out[0] = (char)c;
+        return 1;
+    }
+    if (c < 0x800) {
+        out[0] = (char)(0xC0 | (c >> 6));
+        out[1] = (char)(0x80 | (c & 0x3F));
+        return 2;
+    }
+    if (c < 0x10000) {
+        out[0] = (char)(0xE0 | (c >> 12));
+        out[1] = (char)(0x80 | ((c >> 6) & 0x3F));
+        out[2] = (char)(0x80 | (c & 0x3F));
+        return 3;
+    }
+    out[0] = (char)(0xF0 | ((c >> 18) & 0x07));
+    out[1] = (char)(0x80 | ((c >> 12) & 0x3F));
+    out[2] = (char)(0x80 | ((c >> 6) & 0x3F));
+    out[3] = (char)(0x80 | (c & 0x3F));
+    return 4;
+}
+
+static inline void push_utf8(String *string, int32_t c) {
+    char bytes[4];
+    uint32_t length = encode_utf8(c, bytes);
+    for (uint32_t i = 0; i < length; i++) {
+        array_push(string, bytes[i]);
+    }
 }
 
 static inline bool is_double_quote_escapable(int32_t c) {
@@ -227,7 +283,7 @@ static bool advance_word(TSLexer *lexer, String *unquoted_word, bool *quoted) {
             }
         }
         empty = false;
-        array_push(unquoted_word, lexer->lookahead);
+        push_utf8(unquoted_word, lexer->lookahead);
         advance(lexer);
     }
     array_push(unquoted_word, '\0');
@@ -270,15 +326,17 @@ static bool scan_heredoc_end_identifier(Heredoc *heredoc, TSLexer *lexer) {
     reset_string(&heredoc->current_leading_word);
     // Scan the first 'n' characters on this line, to see if they match the
     // heredoc delimiter
-    int32_t size = 0;
-    if (heredoc->delimiter.size > 0) {
-        while (lexer->lookahead != '\0' && lexer->lookahead != '\n' &&
-               (int32_t)*array_get(&heredoc->delimiter, size) == lexer->lookahead &&
-               heredoc->current_leading_word.size < heredoc->delimiter.size) {
-            array_push(&heredoc->current_leading_word, lexer->lookahead);
-            advance(lexer);
-            size++;
+    while (lexer->lookahead != '\0' && lexer->lookahead != '\n') {
+        char bytes[4];
+        uint32_t length = encode_utf8(lexer->lookahead, bytes);
+        uint32_t offset = heredoc->current_leading_word.size;
+        // The last byte of the delimiter is its terminator.
+        if (offset + length >= heredoc->delimiter.size ||
+            memcmp(&heredoc->delimiter.contents[offset], bytes, length) != 0) {
+            break;
         }
+        push_utf8(&heredoc->current_leading_word, lexer->lookahead);
+        advance(lexer);
     }
     array_push(&heredoc->current_leading_word, '\0');
     if (heredoc->delimiter.size == 0) {
@@ -367,7 +425,7 @@ static bool scan_heredoc_content(Scanner *scanner, TSLexer *lexer, enum TokenTyp
                 lexer->mark_end(lexer);
                 if (scan_heredoc_end_identifier(heredoc, lexer)) {
                     if (lexer->result_symbol == HEREDOC_END) {
-                        array_pop(&scanner->heredocs);
+                        truncate_heredocs(scanner, scanner->heredocs.size - 1);
                     }
                     return true;
                 }
@@ -410,7 +468,8 @@ static bool scan_heredoc_content(Scanner *scanner, TSLexer *lexer, enum TokenTyp
 static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     if (valid_symbols[CONCAT] && !in_error_recovery(valid_symbols)) {
         if (!(lexer->lookahead == 0 || iswspace(lexer->lookahead) || lexer->lookahead == '>' ||
-              lexer->lookahead == '<' || lexer->lookahead == ')' || lexer->lookahead == '(' ||
+              lexer->lookahead == '<' ||
+              ((lexer->lookahead == ')' || lexer->lookahead == '(') && !valid_symbols[CLOSING_BRACE]) ||
               (lexer->lookahead == ';' && !valid_symbols[CLOSING_BRACE]) || lexer->lookahead == '&' ||
               lexer->lookahead == '|' ||
               (lexer->lookahead == '}' && valid_symbols[CLOSING_BRACE]) ||
@@ -506,9 +565,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     if (valid_symbols[HEREDOC_END] && scanner->heredocs.size > 0) {
         Heredoc *heredoc = array_back(&scanner->heredocs);
         if (scan_heredoc_end_identifier(heredoc, lexer)) {
-            array_delete(&heredoc->current_leading_word);
-            array_delete(&heredoc->delimiter);
-            array_pop(&scanner->heredocs);
+            truncate_heredocs(scanner, scanner->heredocs.size - 1);
             lexer->result_symbol = HEREDOC_END;
             return true;
         }
@@ -520,7 +577,10 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     }
 
     if (valid_symbols[HEREDOC_START] && !in_error_recovery(valid_symbols) && scanner->heredocs.size > 0) {
-        return scan_heredoc_start(array_back(&scanner->heredocs), lexer);
+        if (!scan_heredoc_start(array_back(&scanner->heredocs), lexer)) {
+            return false;
+        }
+        return serialized_size(scanner) <= TREE_SITTER_SERIALIZATION_BUFFER_SIZE;
     }
 
     if (valid_symbols[TEST_OPERATOR] && !valid_symbols[EXPANSION_WORD]) {
@@ -653,6 +713,9 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
             advance(lexer);
             if (lexer->lookahead == '<') {
                 advance(lexer);
+                if (serialized_size(scanner) + 3 + sizeof(uint32_t) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) {
+                    return false;
+                }
                 if (lexer->lookahead == '-') {
                     advance(lexer);
                     Heredoc heredoc = heredoc_new();
@@ -770,6 +833,7 @@ regex:
                 bool last_was_escape;
                 bool in_single_quote;
                 bool in_double_quote;
+                bool last_was_dollar;
                 uint32_t paren_depth;
                 uint32_t bracket_depth;
                 uint32_t brace_depth;
@@ -785,7 +849,7 @@ regex:
 
             lexer->mark_end(lexer);
 
-            State state = {false, false, false, false, false, false, 0, 0, 0};
+            State state = {false, false, false, false, false, false, false, 0, 0, 0};
             while (!state.done) {
                 if (state.in_single_quote) {
                     if (lexer->lookahead == '\'') {
@@ -809,7 +873,8 @@ regex:
                         state.last_was_escape = false;
                         break;
                     case '{':
-                        if (!state.last_was_escape) {
+                        // Inside `${...}` only a nested `${` opens a brace pair.
+                        if (!state.last_was_escape && (!valid_symbols[CLOSING_BRACE] || state.last_was_dollar)) {
                             state.brace_depth++;
                         }
                         state.last_was_escape = false;
@@ -822,10 +887,12 @@ regex:
                         state.last_was_escape = false;
                         break;
                     case ']':
-                        if (state.bracket_depth == 0) {
+                        // A lone `]` is a literal character inside `${...}`.
+                        if (state.bracket_depth > 0) {
+                            state.bracket_depth--;
+                        } else if (!valid_symbols[CLOSING_BRACE]) {
                             state.done = true;
                         }
-                        state.bracket_depth--;
                         state.last_was_escape = false;
                         break;
                     case '}':
@@ -854,6 +921,8 @@ regex:
                         state.last_was_escape = false;
                         break;
                 }
+
+                state.last_was_dollar = lexer->lookahead == '$';
 
                 if (!state.done) {
                     if (valid_symbols[REGEX]) {
@@ -1033,9 +1102,18 @@ extglob_pattern:
                 return true;
             }
 
+            // `*.@(a|b)`: a `.` alone leaves the pattern a plain word
+            if (lexer->lookahead == '.') {
+                advance(lexer);
+                if (lexer->lookahead != '@' && lexer->lookahead != '+' && lexer->lookahead != '!') {
+                    return false;
+                }
+            }
+
             if (!iswalnum(lexer->lookahead) && lexer->lookahead != '(' && lexer->lookahead != '"' &&
                 lexer->lookahead != '[' && lexer->lookahead != '?' && lexer->lookahead != '/' &&
-                lexer->lookahead != '\\' && lexer->lookahead != '_' && lexer->lookahead != '*') {
+                lexer->lookahead != '\\' && lexer->lookahead != '_' && lexer->lookahead != '*' &&
+                lexer->lookahead != '@' && lexer->lookahead != '+' && lexer->lookahead != '!') {
                 return false;
             }
 
@@ -1088,6 +1166,9 @@ extglob_pattern:
                         lexer->result_symbol = EXTGLOB_PATTERN;
                         return true;
                     }
+                    // the character after `|` may open a bracket: count it
+                    lexer->mark_end(lexer);
+                    continue;
                 }
 
                 if (!state.done) {
@@ -1284,11 +1365,7 @@ void tree_sitter_bash_external_scanner_deserialize(void *payload, const char *st
 
 void tree_sitter_bash_external_scanner_destroy(void *payload) {
     Scanner *scanner = (Scanner *)payload;
-    for (size_t i = 0; i < scanner->heredocs.size; i++) {
-        Heredoc *heredoc = array_get(&scanner->heredocs, i);
-        array_delete(&heredoc->current_leading_word);
-        array_delete(&heredoc->delimiter);
-    }
+    truncate_heredocs(scanner, 0);
     array_delete(&scanner->heredocs);
     free(scanner);
 }

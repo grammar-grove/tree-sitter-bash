@@ -1987,7 +1987,7 @@
               "members": [
                 {
                   "type": "SYMBOL",
-                  "name": "_statement_not_subshell"
+                  "name": "_closed_statement"
                 },
                 {
                   "type": "BLANK"
@@ -2041,6 +2041,82 @@
           ]
         }
       ]
+    },
+    "_closed_statement": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "subshell"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "test_command"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "compound_statement"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "for_statement"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "c_style_for_statement"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "while_statement"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "if_statement"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "case_statement"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_closed_list"
+          },
+          "named": true,
+          "value": "list"
+        }
+      ]
+    },
+    "_closed_list": {
+      "type": "PREC_LEFT",
+      "value": -1,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "SYMBOL",
+            "name": "_statement"
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "&&"
+              },
+              {
+                "type": "STRING",
+                "value": "||"
+              }
+            ]
+          },
+          {
+            "type": "SYMBOL",
+            "name": "_closed_statement"
+          }
+        ]
+      }
     },
     "subshell": {
       "type": "SEQ",
@@ -4527,9 +4603,44 @@
           {
             "type": "SYMBOL",
             "name": "raw_string"
+          },
+          {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_arithmetic_hex_expansion"
+            },
+            "named": true,
+            "value": "number"
           }
         ]
       }
+    },
+    "_arithmetic_hex_expansion": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "PATTERN",
+          "value": "0[xX]"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "simple_expansion"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "expansion"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "command_substitution"
+            }
+          ]
+        }
+      ]
     },
     "_arithmetic_binary_expression": {
       "type": "CHOICE",
@@ -6924,8 +7035,16 @@
               "value": "$("
             },
             {
-              "type": "SYMBOL",
-              "name": "_statements"
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "_statements"
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
             },
             {
               "type": "STRING",

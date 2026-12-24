@@ -1979,3 +1979,103 @@ c=${c//\"/y}
       (variable_name)
       (regex)
       (word))))
+
+================================================================================
+Hexadecimal number from a variable in arithmetic
+================================================================================
+
+echo $((0x$id & 7))
+
+--------------------------------------------------------------------------------
+
+(program
+  (command
+    (command_name
+      (word))
+    (arithmetic_expansion
+      (binary_expression
+        (number
+          (simple_expansion
+            (variable_name)))
+        (number)))))
+
+================================================================================
+Parentheses and brackets inside parameter expansions
+================================================================================
+
+x="${D:+ (D$D)}"
+x=${a%%\]}
+x="${r%%]*}"
+x=${r#*{a}
+
+--------------------------------------------------------------------------------
+
+(program
+  (variable_assignment
+    (variable_name)
+    (string
+      (expansion
+        (variable_name)
+        (concatenation
+          (word)
+          (simple_expansion
+            (variable_name))
+          (word)))))
+  (variable_assignment
+    (variable_name)
+    (expansion
+      (variable_name)
+      (regex)))
+  (variable_assignment
+    (variable_name)
+    (string
+      (expansion
+        (variable_name)
+        (regex))))
+  (variable_assignment
+    (variable_name)
+    (expansion
+      (variable_name)
+      (regex))))
+
+================================================================================
+Extended glob operator after a leading character in a test pattern
+================================================================================
+
+[[ $p == *@(a) ]]
+[[ $p == --@(a|b) ]]
+
+--------------------------------------------------------------------------------
+
+(program
+  (test_command
+    (binary_expression
+      (simple_expansion
+        (variable_name))
+      (extglob_pattern)))
+  (test_command
+    (binary_expression
+      (simple_expansion
+        (variable_name))
+      (extglob_pattern))))
+
+================================================================================
+Alternation containing a bracket expression in a test pattern
+================================================================================
+
+[[ $c == @(help|[h?]) ]]
+[[ $i == *.@(jar|apk) ]]
+
+--------------------------------------------------------------------------------
+
+(program
+  (test_command
+    (binary_expression
+      (simple_expansion
+        (variable_name))
+      (extglob_pattern)))
+  (test_command
+    (binary_expression
+      (simple_expansion
+        (variable_name))
+      (extglob_pattern))))

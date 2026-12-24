@@ -2368,7 +2368,7 @@ if (echo $BASHPID; true); then echo $BASHPID; fi
 If condition with compound statement (unterminated body)
 ================================================================================
 
-if { { cmd }; }; then echo ok; fi
+if { { cmd; }; }; then echo ok; fi
 
 --------------------------------------------------------------------------------
 
@@ -2645,3 +2645,38 @@ esac
     (word)
     (case_item
       (word))))
+
+================================================================================
+Brace group ending in a reserved word without a terminator
+================================================================================
+
+{ [[ -n $x ]] }
+{ a && (b) }
+
+--------------------------------------------------------------------------------
+
+(program
+  (compound_statement
+    (test_command
+      (unary_expression
+        (test_operator)
+        (simple_expansion
+          (variable_name)))))
+  (compound_statement
+    (list
+      (command
+        (command_name
+          (word)))
+      (subshell
+        (command
+          (command_name
+            (word)))))))
+
+================================================================================
+A closing brace after a command is one of its arguments
+:error
+================================================================================
+
+{ echo a }
+
+--------------------------------------------------------------------------------

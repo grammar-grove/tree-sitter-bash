@@ -323,9 +323,25 @@ module.exports = grammar({
 
     compound_statement: ($) =>
       choice(
-        seq("{", optional($._terminated_statement), optional($._statement_not_subshell), token(prec(-1, "}"))),
+        // The last statement needs no terminator when it ends in a reserved word or operator: `{ [[ -n $x ]] }`.
+        seq("{", optional($._terminated_statement), optional($._closed_statement), token(prec(-1, "}"))),
         seq("((", repeat(seq($._arithmetic_expression, ",")), $._arithmetic_expression, "))"),
       ),
+
+    _closed_statement: ($) =>
+      choice(
+        $.subshell,
+        $.test_command,
+        $.compound_statement,
+        $.for_statement,
+        $.c_style_for_statement,
+        $.while_statement,
+        $.if_statement,
+        $.case_statement,
+        alias($._closed_list, $.list),
+      ),
+
+    _closed_list: ($) => prec.left(-1, seq($._statement, choice("&&", "||"), $._closed_statement)),
 
     subshell: ($) => seq("(", $._statements, ")"),
 
@@ -643,8 +659,12 @@ module.exports = grammar({
           $.variable_name,
           $.string,
           $.raw_string,
+          // hexadecimal digits held in a variable: `$((0x$id))`
+          alias($._arithmetic_hex_expansion, $.number),
         ),
       ),
+
+    _arithmetic_hex_expansion: ($) => seq(/0[xX]/, choice($.simple_expansion, $.expansion, $.command_substitution)),
 
     _arithmetic_binary_expression: ($) => {
       const table = [
@@ -998,7 +1018,7 @@ module.exports = grammar({
 
     command_substitution: ($) =>
       choice(
-        seq("$(", $._statements, ")"),
+        seq("$(", optional($._statements), ")"),
         seq("$(", field("redirect", $.file_redirect), ")"),
         prec(1, seq("`", $._statements, "`")),
         seq("$`", $._statements, "`"),

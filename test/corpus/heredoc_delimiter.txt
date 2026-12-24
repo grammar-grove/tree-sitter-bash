@@ -143,3 +143,27 @@ EOF`
           (heredoc_start)
           (heredoc_body)
           (heredoc_end))))))
+
+================================================================================
+Heredoc delimiter outside ASCII
+================================================================================
+
+cat <<FIN_é
+x
+FIN_é
+echo
+
+--------------------------------------------------------------------------------
+
+(program
+  (redirected_statement
+    (command
+      (command_name
+        (word)))
+    (heredoc_redirect
+      (heredoc_start)
+      (heredoc_body)
+      (heredoc_end)))
+  (command
+    (command_name
+      (word))))

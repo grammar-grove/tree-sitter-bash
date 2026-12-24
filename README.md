@@ -16,6 +16,16 @@ This grammar is consumed by [tree-sitter-language-pack](https://github.com/xberg
 pins it by commit. Versions are GitHub tags and releases; it is not published to any package registry. To release, raise
 `metadata.version` in `tree-sitter.json`: CI tags it once the checks pass on `main`.
 
+## Known limitations
+
+- Only one heredoc per command line: `cat <<A <<B` does not parse, because each redirect owns its body in the tree.
+- A heredoc ends at a delimiter line followed by `)` or a backtick even outside a command substitution, where Bash would
+  keep reading.
+- Glob patterns that mix expansions or several quoted and unquoted parts can fail, for example `-${flags}f)` or
+  `[+-]${flags}o)` as `case` patterns, `[0-9]", "[0-9]` and `*["$chars"]*`. Telling a pattern from a word needs
+  unbounded lookahead in the hand-written scanner.
+- Zsh syntax such as `${(k)parameters}` and template placeholders such as `@SHELL_PATH@` in a command are not Bash.
+
 ## Develop
 
 Install [mise](https://mise.jdx.dev) and a C compiler, then:
