@@ -2538,3 +2538,33 @@ while (echo $BASHPID; true); do echo $BASHPID; break; done
       (command
         (command_name
           (word))))))
+
+================================================================================
+Case statements with a fallthrough in the last item
+================================================================================
+
+case a in
+  b)
+    echo b
+    ;&
+esac
+
+case a in
+  b) ;;&
+esac
+
+--------------------------------------------------------------------------------
+
+(program
+  (case_statement
+    (word)
+    (case_item
+      (word)
+      (command
+        (command_name
+          (word))
+        (word))))
+  (case_statement
+    (word)
+    (case_item
+      (word))))
