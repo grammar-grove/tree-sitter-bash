@@ -323,7 +323,7 @@ module.exports = grammar({
 
     compound_statement: ($) =>
       choice(
-        seq("{", optional($._terminated_statement), token(prec(-1, "}"))),
+        seq("{", optional($._terminated_statement), optional($._statement_not_subshell), token(prec(-1, "}"))),
         seq("((", repeat(seq($._arithmetic_expression, ",")), $._arithmetic_expression, "))"),
       ),
 
