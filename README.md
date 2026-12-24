@@ -24,6 +24,8 @@ pins it by commit. Versions are GitHub tags and releases; it is not published to
 - Glob patterns that mix expansions or several quoted and unquoted parts can fail, for example `-${flags}f)` or
   `[+-]${flags}o)` as `case` patterns, `[0-9]", "[0-9]` and `*["$chars"]*`. Telling a pattern from a word needs
   unbounded lookahead in the hand-written scanner.
+- Also unparsed: `\( ... \)` grouping inside `[ ... ]`, a `||` or `&&` whose right side follows the heredoc body,
+  `{}` as a default value (`${a:-{}}`), and `<...>;` text in a multi-line `${a:+...}` inside a string.
 - Zsh syntax such as `${(k)parameters}` and template placeholders such as `@SHELL_PATH@` in a command are not Bash.
 
 ## Develop

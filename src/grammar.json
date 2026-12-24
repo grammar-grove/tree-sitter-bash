@@ -4608,7 +4608,7 @@
             "type": "ALIAS",
             "content": {
               "type": "SYMBOL",
-              "name": "_arithmetic_hex_expansion"
+              "name": "_arithmetic_prefixed_expansion"
             },
             "named": true,
             "value": "number"
@@ -4616,12 +4616,12 @@
         ]
       }
     },
-    "_arithmetic_hex_expansion": {
+    "_arithmetic_prefixed_expansion": {
       "type": "SEQ",
       "members": [
         {
           "type": "PATTERN",
-          "value": "0[xX]"
+          "value": "0[xX]?"
         },
         {
           "type": "CHOICE",

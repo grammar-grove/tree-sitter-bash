@@ -1985,6 +1985,7 @@ Hexadecimal number from a variable in arithmetic
 ================================================================================
 
 echo $((0x$id & 7))
+echo $((0$mode))
 
 --------------------------------------------------------------------------------
 
@@ -1997,7 +1998,14 @@ echo $((0x$id & 7))
         (number
           (simple_expansion
             (variable_name)))
-        (number)))))
+        (number))))
+  (command
+    (command_name
+      (word))
+    (arithmetic_expansion
+      (number
+        (simple_expansion
+          (variable_name))))))
 
 ================================================================================
 Parentheses and brackets inside parameter expansions

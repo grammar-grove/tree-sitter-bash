@@ -659,12 +659,13 @@ module.exports = grammar({
           $.variable_name,
           $.string,
           $.raw_string,
-          // hexadecimal digits held in a variable: `$((0x$id))`
-          alias($._arithmetic_hex_expansion, $.number),
+          // digits held in a variable: `$((0x$id))`, `$((0$mode))`
+          alias($._arithmetic_prefixed_expansion, $.number),
         ),
       ),
 
-    _arithmetic_hex_expansion: ($) => seq(/0[xX]/, choice($.simple_expansion, $.expansion, $.command_substitution)),
+    _arithmetic_prefixed_expansion: ($) =>
+      seq(/0[xX]?/, choice($.simple_expansion, $.expansion, $.command_substitution)),
 
     _arithmetic_binary_expression: ($) => {
       const table = [
