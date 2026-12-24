@@ -1033,7 +1033,8 @@ module.exports = grammar({
         seq($.extglob_pattern, choice($.string, $.expansion, $.command_substitution), optional($.extglob_pattern)),
       ),
 
-    comment: (_) => token(prec(-10, /#.*/)),
+    // a carriage return ends a comment only as part of a line ending; a lone one belongs to it
+    comment: (_) => token(prec(-10, /#(\r*[^\r\n])*/)),
 
     _comment_word: (_) =>
       token(

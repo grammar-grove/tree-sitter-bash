@@ -15,3 +15,30 @@ B=two
   (variable_assignment
     (variable_name)
     (word)))
+
+================================
+Comments with CRLF line endings
+:cst
+================================
+
+# leading
+echo a # trailing
+# midline, then two
+#
+echo b
+
+---
+
+1:0  - 6:0    program
+1:0  - 1:9      comment `# leading`
+2:0  - 2:6      command
+2:0  - 2:4        name: command_name
+2:0  - 2:4          word `echo`
+2:5  - 2:6        argument: word `a`
+2:7  - 2:17     comment `# trailing`
+3:0  - 3:20     comment `# mid\rline, then two`
+4:0  - 4:1      comment `#`
+5:0  - 5:6      command
+5:0  - 5:4        name: command_name
+5:0  - 5:4          word `echo`
+5:5  - 5:6        argument: word `b`
