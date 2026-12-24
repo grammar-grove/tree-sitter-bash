@@ -462,7 +462,10 @@ module.exports = grammar({
         optional(
           choice(
             alias($._heredoc_pipeline, $.pipeline),
-            seq(field("redirect", repeat1($._redirect)), optional($._heredoc_expression)),
+            seq(
+              field("redirect", repeat1($._redirect)),
+              optional(choice(alias($._heredoc_pipeline, $.pipeline), $._heredoc_expression)),
+            ),
             $._heredoc_expression,
             $._heredoc_command,
           ),
