@@ -14,7 +14,7 @@
 #pragma GCC optimize ("O0", "jump-tables")
 #endif
 
-#define LANGUAGE_VERSION 14
+#define LANGUAGE_VERSION 15
 #define STATE_COUNT 10165
 #define LARGE_STATE_COUNT 662
 #define SYMBOL_COUNT 285
@@ -25,7 +25,7 @@
 #define MAX_ALIAS_SEQUENCE_LENGTH 8
 #define MAX_RESERVED_WORD_SET_SIZE 0
 #define PRODUCTION_ID_COUNT 175
-#define SUPERTYPE_COUNT 0
+#define SUPERTYPE_COUNT 1
 
 enum ts_symbol_identifiers {
   sym_word = 1,
@@ -13033,6 +13033,36 @@ static const TSStateId ts_primary_state_ids[STATE_COUNT] = {
   [10164] = 8924,
 };
 
+static const TSSymbol ts_supertype_symbols[SUPERTYPE_COUNT] = {
+  sym__expression,
+};
+
+static const TSMapSlice ts_supertype_map_slices[] = {
+  [sym__expression] = {.index = 0, .length = 18},
+};
+
+static const TSSymbol ts_supertype_map_entries[] = {
+  [0] =
+    sym_ansi_c_string,
+    sym_arithmetic_expansion,
+    sym_binary_expression,
+    sym_brace_expression,
+    sym_command_substitution,
+    sym_concatenation,
+    sym_expansion,
+    sym_number,
+    sym_parenthesized_expression,
+    sym_postfix_expression,
+    sym_process_substitution,
+    sym_raw_string,
+    sym_simple_expansion,
+    sym_string,
+    sym_ternary_expression,
+    sym_translated_string,
+    sym_unary_expression,
+    sym_word,
+};
+
 static const TSCharacterRange sym__comment_word_character_set_1[] = {
   {0, 0x08}, {0x0e, 0x1f}, {'!', '!'}, {'#', '#'}, {'%', '%'}, {'*', ':'}, {'=', '='}, {'?', 'Z'},
   {'\\', '\\'}, {'^', '_'}, {'a', 'z'}, {'~', 0x10ffff},
@@ -25819,7 +25849,7 @@ static bool ts_lex_keywords(TSLexer *lexer, TSStateId state) {
   }
 }
 
-static const TSLexMode ts_lex_modes[STATE_COUNT] = {
+static const TSLexerMode ts_lex_modes[STATE_COUNT] = {
   [0] = {.lex_state = 0, .external_lex_state = 1},
   [1] = {.lex_state = 660, .external_lex_state = 2},
   [2] = {.lex_state = 519, .external_lex_state = 2},
@@ -461616,6 +461646,7 @@ TS_PUBLIC const TSLanguage *tree_sitter_bash(void) {
     .state_count = STATE_COUNT,
     .large_state_count = LARGE_STATE_COUNT,
     .production_id_count = PRODUCTION_ID_COUNT,
+    .supertype_count = SUPERTYPE_COUNT,
     .field_count = FIELD_COUNT,
     .max_alias_sequence_length = MAX_ALIAS_SEQUENCE_LENGTH,
     .parse_table = &ts_parse_table[0][0],
@@ -461626,6 +461657,9 @@ TS_PUBLIC const TSLanguage *tree_sitter_bash(void) {
     .field_names = ts_field_names,
     .field_map_slices = ts_field_map_slices,
     .field_map_entries = ts_field_map_entries,
+    .supertype_map_slices = ts_supertype_map_slices,
+    .supertype_map_entries = ts_supertype_map_entries,
+    .supertype_symbols = ts_supertype_symbols,
     .symbol_metadata = ts_symbol_metadata,
     .public_symbol_map = ts_symbol_map,
     .alias_map = ts_non_terminal_alias_map,
@@ -461644,6 +461678,13 @@ TS_PUBLIC const TSLanguage *tree_sitter_bash(void) {
       tree_sitter_bash_external_scanner_deserialize,
     },
     .primary_state_ids = ts_primary_state_ids,
+    .name = "bash",
+    .max_reserved_word_set_size = 0,
+    .metadata = {
+      .major_version = 0,
+      .minor_version = 26,
+      .patch_version = 1,
+    },
   };
   return &language;
 }
