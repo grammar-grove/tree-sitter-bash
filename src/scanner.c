@@ -288,7 +288,14 @@ static bool scan_heredoc_end_identifier(Heredoc *heredoc, TSLexer *lexer) {
         // An empty delimiter (`<<''`) ends the heredoc at the first empty line.
         return lexer->lookahead == '\n' || lexer->lookahead == '\r' || lexer->lookahead == '\0';
     }
-    return strcmp(heredoc->current_leading_word.contents, heredoc->delimiter.contents) == 0;
+    if (strcmp(heredoc->current_leading_word.contents, heredoc->delimiter.contents) != 0) {
+        return false;
+    }
+    // The delimiter must be the whole line: a body line that merely starts with
+    // the delimiter text (`Err(x)` under `<<'E'`, `EOF2` under `<<EOF`) is content.
+    // A `)` or a backtick may follow: it closes the substitution the heredoc is nested in.
+    return lexer->lookahead == '\n' || lexer->lookahead == '\r' || lexer->lookahead == '\0' ||
+           lexer->lookahead == ')' || lexer->lookahead == '`';
 }
 
 static bool scan_heredoc_content(Scanner *scanner, TSLexer *lexer, enum TokenType middle_type,
