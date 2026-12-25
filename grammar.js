@@ -499,12 +499,7 @@ module.exports = grammar({
         optional(field("redirect", repeat1(choice($._redirect, alias($._heredoc_header, $.heredoc_redirect))))),
         choice(
           seq(
-            optional(
-              choice(
-                $._heredoc_rest,
-                seq($._heredoc_command, optional($._heredoc_rest)),
-              ),
-            ),
+            optional(choice($._heredoc_rest, seq($._heredoc_command, optional($._heredoc_rest)))),
             // the body was read in the middle of the right side, as in `cat <<EOF || {`
             choice(seq($._heredoc_newline, $._heredoc_bodies), $._heredoc_done),
           ),
