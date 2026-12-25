@@ -166,8 +166,13 @@ module.exports = grammar({
           choice(
             seq(
               field("body", $._statement),
-              field("redirect", choice($.file_redirect, $.heredoc_redirect)),
-              repeat(field("redirect", choice($.file_redirect, $.heredoc_redirect, $.herestring_redirect))),
+              choice($._file_redirect_and_arguments, field("redirect", $.heredoc_redirect)),
+              repeat(
+                choice(
+                  $._file_redirect_and_arguments,
+                  field("redirect", choice($.heredoc_redirect, $.herestring_redirect)),
+                ),
+              ),
             ),
             seq(field("body", choice($.if_statement, $.while_statement)), $.herestring_redirect),
             field("redirect", repeat1(choice($.file_redirect, $.heredoc_redirect, $.herestring_redirect))),
@@ -175,6 +180,10 @@ module.exports = grammar({
           ),
         ),
       ),
+
+    // a redirect takes one destination; the words after it are arguments of the command
+    _file_redirect_and_arguments: ($) =>
+      prec.left(seq(field("redirect", $.file_redirect), repeat(field("argument", $._literal)))),
 
     for_statement: ($) =>
       seq(
@@ -467,7 +476,7 @@ module.exports = grammar({
         seq(
           field("descriptor", optional($.file_descriptor)),
           choice(
-            seq(choice("<", ">", ">>", "&>", "&>>", "<&", ">&", ">|", "<>"), field("destination", repeat1($._literal))),
+            seq(choice("<", ">", ">>", "&>", "&>>", "<&", ">&", ">|", "<>"), field("destination", $._literal)),
             seq(
               choice("<&-", ">&-"), // close file descriptor
               optional(field("destination", $._literal)),
