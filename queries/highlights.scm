@@ -55,3 +55,9 @@
   (command (_) @constant)
   (#match? @constant "^-")
 )
+
+; arguments written after a redirect belong to the statement, not the command
+(
+  (redirected_statement argument: (_) @constant)
+  (#match? @constant "^-")
+)
