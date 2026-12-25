@@ -19,14 +19,13 @@ pins it by commit. Versions are GitHub tags and releases; it is not published to
 ## Known limitations
 
 - Only one heredoc per command line: `cat <<A <<B` does not parse, because each redirect owns its body in the tree.
+- A command after `||`, `&&` or `|` that starts on the heredoc line and ends after the body, as in
+  `cat <<E || {`, is an error: the body would sit in the middle of that command's node.
 - A heredoc ends at a delimiter line followed by `)` or a backtick even outside a command substitution, where Bash would
   keep reading.
-- Glob patterns that mix expansions or several quoted and unquoted parts can fail, for example `-${flags}f)` or
-  `[+-]${flags}o)` as `case` patterns, `[0-9]", "[0-9]` and `*["$chars"]*`. Telling a pattern from a word needs
-  unbounded lookahead in the hand-written scanner.
-- Also unparsed: `\( ... \)` grouping inside `[ ... ]`, a `||` or `&&` whose right side follows the heredoc body,
-  `{}` as a default value (`${a:-{}}`), an octal prefix on an expansion
-  (`$((0$mode))`), and `<...>;` text in a multi-line `${a:+...}` inside a string.
+- A `case` pattern that starts with a bracket expression followed by an expansion, `[+-]${flags}o)`, does not parse:
+  telling a pattern from a word needs unbounded lookahead in the hand-written scanner.
+- A command name that starts with a brace expansion, `{a,b}cmd`, is read as the start of a `{ }` group.
 - Zsh syntax such as `${(k)parameters}` and template placeholders such as `@SHELL_PATH@` in a command are not Bash.
 
 ## Develop
