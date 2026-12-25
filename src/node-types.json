@@ -2317,6 +2317,14 @@
             "named": false
           },
           {
+            "type": "|",
+            "named": false
+          },
+          {
+            "type": "|&",
+            "named": false
+          },
+          {
             "type": "||",
             "named": false
           }
@@ -2816,6 +2824,10 @@
         {
           "type": "variable_assignment",
           "named": true
+        },
+        {
+          "type": "variable_assignments",
+          "named": true
         }
       ]
     }
@@ -2825,7 +2837,7 @@
     "named": true,
     "fields": {},
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": false,
       "types": [
         {
@@ -2834,6 +2846,10 @@
         },
         {
           "type": "expansion",
+          "named": true
+        },
+        {
+          "type": "number",
           "named": true
         },
         {
@@ -4298,6 +4314,14 @@
   },
   {
     "type": "[[",
+    "named": false
+  },
+  {
+    "type": "\\(",
+    "named": false
+  },
+  {
+    "type": "\\)",
     "named": false
   },
   {

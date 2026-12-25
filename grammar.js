@@ -89,6 +89,8 @@ module.exports = grammar({
     /\n/,
     "(",
     "esac",
+    $._lone_sign,
+    $._extglob_tail,
     $.__error_recovery,
   ],
 
@@ -164,7 +166,8 @@ module.exports = grammar({
           choice(
             seq(
               field("body", $._statement),
-              field("redirect", choice(repeat1(choice($.file_redirect, $.heredoc_redirect)))),
+              field("redirect", choice($.file_redirect, $.heredoc_redirect)),
+              repeat(field("redirect", choice($.file_redirect, $.heredoc_redirect, $.herestring_redirect))),
             ),
             seq(field("body", choice($.if_statement, $.while_statement)), $.herestring_redirect),
             field("redirect", repeat1(choice($.file_redirect, $.heredoc_redirect, $.herestring_redirect))),
@@ -353,7 +356,10 @@ module.exports = grammar({
     // Commands
 
     negated_command: ($) =>
-      seq("!", choice(prec(2, $.command), prec(1, $.variable_assignment), $.test_command, $.subshell)),
+      seq(
+        "!",
+        choice(prec(2, $.command), prec(1, $.variable_assignment), $.variable_assignments, $.test_command, $.subshell),
+      ),
 
     coproc_statement: ($) =>
       seq(
@@ -475,21 +481,35 @@ module.exports = grammar({
         field("descriptor", optional($.file_descriptor)),
         choice("<<", "<<-"),
         $.heredoc_start,
-        optional(
-          choice(
-            seq(alias($._heredoc_pipeline, $.pipeline), optional($._heredoc_statements)),
-            seq(
-              field("redirect", repeat1($._redirect)),
-              optional(choice(alias($._heredoc_pipeline, $.pipeline), $._heredoc_expression, $._heredoc_statements)),
+        optional(field("redirect", repeat1($._redirect))),
+        choice(
+          seq(
+            optional(
+              choice(
+                seq(alias($._heredoc_pipeline, $.pipeline), optional($._heredoc_statements)),
+                $._heredoc_expression,
+                seq($._heredoc_command, optional($._heredoc_statements)),
+                $._heredoc_statements,
+              ),
             ),
-            $._heredoc_expression,
-            seq($._heredoc_command, optional($._heredoc_statements)),
-            $._heredoc_statements,
+            $._heredoc_newline,
+            choice($._heredoc_body, $._simple_heredoc_body),
+          ),
+          // `cat <<EOF ||`: the right side follows the body
+          prec.right(
+            -1,
+            seq(
+              field("operator", choice("||", "&&", "|", "|&")),
+              $._heredoc_newline,
+              choice($._heredoc_body, $._simple_heredoc_body),
+              field("right", $._statement),
+            ),
           ),
         ),
-        /\n/,
-        choice($._heredoc_body, $._simple_heredoc_body),
       ),
+
+    // a longer token that starts on the next line must not win over the newline that begins the body
+    _heredoc_newline: (_) => token(prec(1, /\n/)),
 
     _heredoc_pipeline: ($) => seq(choice("|", "|&"), $._statement),
 
@@ -528,7 +548,11 @@ module.exports = grammar({
         $.binary_expression,
         $.postfix_expression,
         $.parenthesized_expression,
+        alias($._test_group_expression, $.parenthesized_expression),
+        alias($._lone_sign, $.word),
       ),
+
+    _test_group_expression: ($) => seq("\\(", $._expression, "\\)"),
 
     // https://tldp.org/LDP/abs/html/opprecedence.html
     binary_expression: ($) => {
@@ -665,7 +689,15 @@ module.exports = grammar({
       ),
 
     _arithmetic_prefixed_expansion: ($) =>
-      seq(/0[xX]/, choice($.simple_expansion, $.expansion, $.command_substitution)),
+      choice(
+        seq(/0[xX]/, choice($.simple_expansion, $.expansion, $.command_substitution)),
+        // `10#$major`: the digits of a based number held in a variable
+        seq(/-?(0x)?[0-9]+#/, $.simple_expansion),
+        // `0$mode`: an expansion written directly after digits
+        seq($.number, alias($._immediate_expansion, $.simple_expansion)),
+      ),
+
+    _immediate_expansion: ($) => seq(token.immediate("$"), alias(token.immediate(/\w+/), $.variable_name)),
 
     _arithmetic_binary_expression: ($) => {
       const table = [
@@ -1030,7 +1062,15 @@ module.exports = grammar({
     _extglob_blob: ($) =>
       choice(
         $.extglob_pattern,
-        seq($.extglob_pattern, choice($.string, $.expansion, $.command_substitution), optional($.extglob_pattern)),
+        seq(
+          $.extglob_pattern,
+          repeat1(
+            seq(
+              choice($.string, $.expansion, $.simple_expansion, $.command_substitution),
+              optional(choice($.extglob_pattern, alias($._extglob_tail, $.extglob_pattern))),
+            ),
+          ),
+        ),
       ),
 
     // a carriage return ends a comment only as part of a line ending; a lone one belongs to it
