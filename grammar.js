@@ -91,10 +91,16 @@ module.exports = grammar({
     "esac",
     $._lone_sign,
     $._extglob_tail,
+    $._heredoc_start_next,
+    // Matched by its rule below; listed so that the scanner knows when a body is due.
+    $._heredoc_newline,
+    $._heredoc_next_newline,
+    $._deferred_heredoc_start,
+    $._heredoc_done,
     $.__error_recovery,
   ],
 
-  extras: ($) => [$.comment, /\s/, /\\\r?\n/, /\\( |\t|\v|\f)/],
+  extras: ($) => [$.comment, /\s/, /\\\r?\n/, /\\( |\t|\v|\f)/, $._deferred_heredoc],
 
   supertypes: ($) => [$._statement, $._expression, $._primary_expression],
 
@@ -490,19 +496,17 @@ module.exports = grammar({
         field("descriptor", optional($.file_descriptor)),
         choice("<<", "<<-"),
         $.heredoc_start,
-        optional(field("redirect", repeat1($._redirect))),
+        optional(field("redirect", repeat1(choice($._redirect, alias($._heredoc_header, $.heredoc_redirect))))),
         choice(
           seq(
             optional(
               choice(
-                seq(alias($._heredoc_pipeline, $.pipeline), optional($._heredoc_statements)),
-                $._heredoc_expression,
-                seq($._heredoc_command, optional($._heredoc_statements)),
-                $._heredoc_statements,
+                $._heredoc_rest,
+                seq($._heredoc_command, optional($._heredoc_rest)),
               ),
             ),
-            $._heredoc_newline,
-            choice($._heredoc_body, $._simple_heredoc_body),
+            // the body was read in the middle of the right side, as in `cat <<EOF || {`
+            choice(seq($._heredoc_newline, $._heredoc_bodies), $._heredoc_done),
           ),
           // `cat <<EOF ||`: the right side follows the body
           prec.right(
@@ -510,7 +514,7 @@ module.exports = grammar({
             seq(
               field("operator", choice("||", "&&", "|", "|&")),
               $._heredoc_newline,
-              choice($._heredoc_body, $._simple_heredoc_body),
+              $._heredoc_bodies,
               field("right", $._statement),
             ),
           ),
@@ -519,6 +523,33 @@ module.exports = grammar({
 
     // a longer token that starts on the next line must not win over the newline that begins the body
     _heredoc_newline: (_) => token(prec(1, /\n/)),
+
+    // a further heredoc of the same command; its body follows the ones before it
+    _heredoc_header: ($) =>
+      seq(
+        field("descriptor", optional($.file_descriptor)),
+        choice("<<", "<<-"),
+        alias($._heredoc_start_next, $.heredoc_start),
+      ),
+
+    _heredoc_bodies: ($) =>
+      prec.right(
+        seq(
+          choice($._heredoc_body, $._simple_heredoc_body),
+          repeat(seq($._heredoc_next_newline, choice($._heredoc_body, $._simple_heredoc_body))),
+        ),
+      ),
+
+    // a body that starts before the command holding its redirect has ended
+    _deferred_heredoc: ($) => seq($._deferred_heredoc_start, choice($._heredoc_body, $._simple_heredoc_body)),
+
+    // what runs behind the heredoc's command on the same line
+    _heredoc_rest: ($) =>
+      choice(
+        seq(alias($._heredoc_pipeline, $.pipeline), optional($._heredoc_statements)),
+        $._heredoc_expression,
+        $._heredoc_statements,
+      ),
 
     _heredoc_pipeline: ($) => seq(choice("|", "|&"), $._statement),
 

@@ -36,6 +36,11 @@ enum TokenType {
     ESAC,
     LONE_SIGN,
     EXTGLOB_TAIL,
+    HEREDOC_START_NEXT,
+    HEREDOC_NEWLINE,
+    HEREDOC_NEXT_NEWLINE,
+    DEFERRED_HEREDOC_START,
+    HEREDOC_DONE,
     ERROR_RECOVERY,
 };
 
@@ -45,6 +50,10 @@ typedef struct {
     bool is_raw;
     bool started;
     bool allows_indent;
+    // A later redirect of a command that already has one: its body follows the earlier ones.
+    bool is_queued;
+    // The body was read before the command holding the redirect had ended.
+    bool is_deferred;
     String delimiter;
     String current_leading_word;
 } Heredoc;
@@ -54,6 +63,8 @@ typedef struct {
         .is_raw = false,                                                                                               \
         .started = false,                                                                                              \
         .allows_indent = false,                                                                                        \
+        .is_queued = false,                                                                                            \
+        .is_deferred = false,                                                                                          \
         .delimiter = array_new(),                                                                                      \
         .current_leading_word = array_new(),                                                                           \
     };
@@ -62,6 +73,10 @@ typedef struct {
     uint8_t last_glob_paren_depth;
     bool ext_was_in_double_quote;
     bool ext_saw_outside_quote;
+    // The newline that ends a line with a heredoc still to be read was just returned.
+    bool saw_terminator;
+    // Bodies read early whose redirects have not been closed yet.
+    uint8_t deferred_done;
     Array(Heredoc) heredocs;
 } Scanner;
 
@@ -79,6 +94,8 @@ static inline void reset_string(String *string) {
 }
 
 static inline void reset_heredoc(Heredoc *heredoc) {
+    heredoc->is_queued = false;
+    heredoc->is_deferred = false;
     heredoc->is_raw = false;
     heredoc->started = false;
     heredoc->allows_indent = false;
@@ -102,13 +119,38 @@ static inline void reset(Scanner *scanner) {
     scanner->last_glob_paren_depth = 0;
     scanner->ext_was_in_double_quote = false;
     scanner->ext_saw_outside_quote = false;
+    scanner->saw_terminator = false;
+    scanner->deferred_done = 0;
     truncate_heredocs(scanner, 0);
 }
 
+// Drops the heredoc whose body has just ended.
+static inline void finish_heredoc(Scanner *scanner) {
+    Heredoc *heredoc = array_back(&scanner->heredocs);
+    if (heredoc->is_deferred && !heredoc->is_queued && scanner->deferred_done < UINT8_MAX) {
+        scanner->deferred_done++;
+    }
+    truncate_heredocs(scanner, scanner->heredocs.size - 1);
+}
+
+// Moves the newest heredoc behind the others of its command: bodies come in the order of the redirects.
+static inline void queue_heredoc(Scanner *scanner) {
+    Heredoc heredoc = array_pop(&scanner->heredocs);
+    uint32_t index = scanner->heredocs.size;
+    if (index > 0) {
+        index--;
+        while (index > 0 && scanner->heredocs.contents[index - 1].is_queued) {
+            index--;
+        }
+        heredoc.is_queued = true;
+    }
+    array_insert(&scanner->heredocs, index, heredoc);
+}
+
 static inline uint32_t serialized_size(const Scanner *scanner) {
-    uint32_t size = 4;
+    uint32_t size = 6;
     for (uint32_t i = 0; i < scanner->heredocs.size; i++) {
-        size += 3 + sizeof(uint32_t) + scanner->heredocs.contents[i].delimiter.size;
+        size += 5 + sizeof(uint32_t) + scanner->heredocs.contents[i].delimiter.size;
     }
     return size;
 }
@@ -124,6 +166,8 @@ static unsigned serialize(Scanner *scanner, char *buffer) {
     buffer[size++] = (char)scanner->last_glob_paren_depth;
     buffer[size++] = (char)scanner->ext_was_in_double_quote;
     buffer[size++] = (char)scanner->ext_saw_outside_quote;
+    buffer[size++] = (char)scanner->saw_terminator;
+    buffer[size++] = (char)scanner->deferred_done;
     buffer[size++] = (char)scanner->heredocs.size;
 
     for (uint32_t i = 0; i < scanner->heredocs.size; i++) {
@@ -131,6 +175,8 @@ static unsigned serialize(Scanner *scanner, char *buffer) {
         buffer[size++] = (char)heredoc->is_raw;
         buffer[size++] = (char)heredoc->started;
         buffer[size++] = (char)heredoc->allows_indent;
+        buffer[size++] = (char)heredoc->is_queued;
+        buffer[size++] = (char)heredoc->is_deferred;
 
         memcpy(&buffer[size], &heredoc->delimiter.size, sizeof(uint32_t));
         size += sizeof(uint32_t);
@@ -150,6 +196,8 @@ static void deserialize(Scanner *scanner, const char *buffer, unsigned length) {
         scanner->last_glob_paren_depth = buffer[size++];
         scanner->ext_was_in_double_quote = buffer[size++];
         scanner->ext_saw_outside_quote = buffer[size++];
+        scanner->saw_terminator = buffer[size++];
+        scanner->deferred_done = buffer[size++];
         uint32_t heredoc_count = (unsigned char)buffer[size++];
         truncate_heredocs(scanner, heredoc_count);
         for (uint32_t i = 0; i < heredoc_count; i++) {
@@ -165,6 +213,8 @@ static void deserialize(Scanner *scanner, const char *buffer, unsigned length) {
             heredoc->is_raw = buffer[size++];
             heredoc->started = buffer[size++];
             heredoc->allows_indent = buffer[size++];
+            heredoc->is_queued = buffer[size++];
+            heredoc->is_deferred = buffer[size++];
 
             memcpy(&heredoc->delimiter.size, &buffer[size], sizeof(uint32_t));
             size += sizeof(uint32_t);
@@ -427,7 +477,7 @@ static bool scan_heredoc_content(Scanner *scanner, TSLexer *lexer, enum TokenTyp
                 lexer->mark_end(lexer);
                 if (scan_heredoc_end_identifier(heredoc, lexer)) {
                     if (lexer->result_symbol == HEREDOC_END) {
-                        truncate_heredocs(scanner, scanner->heredocs.size - 1);
+                        finish_heredoc(scanner);
                     }
                     return true;
                 }
@@ -495,7 +545,125 @@ static bool scan_extglob_tail(TSLexer *lexer) {
     return advanced && depth == 0;
 }
 
+// Whether the text behind a `;` closes the construct the command is in, so that nothing on this line belongs to the
+// redirect any more.
+static bool scan_closing_word(TSLexer *lexer) {
+    // `;;` and `;&` end a case item.
+    if (lexer->lookahead == ';' || lexer->lookahead == '&') {
+        return true;
+    }
+    static const char *const words[] = {"then", "do", "}", "fi", "done", "else", "elif", "esac"};
+    while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
+        advance(lexer);
+    }
+    char word[6];
+    size_t length = 0;
+    while (length + 1 < sizeof(word) && (iswalpha(lexer->lookahead) || lexer->lookahead == '}')) {
+        word[length++] = (char)lexer->lookahead;
+        advance(lexer);
+    }
+    word[length] = '\0';
+    if (iswalnum(lexer->lookahead) || lexer->lookahead == '_') {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        if (strcmp(word, words[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static inline bool emit(TSLexer *lexer, enum TokenType type, bool *handled) {
+    lexer->result_symbol = type;
+    *handled = true;
+    return true;
+}
+
+// The newlines and zero-width marks around heredoc bodies that are not the plain one behind a command line. Sets
+// `handled` when the result is final. Otherwise only blanks may have been skipped, which `skipped` reports.
+static bool scan_heredoc_layout(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols, bool *handled,
+                                bool *skipped) {
+    Heredoc *heredoc = scanner->heredocs.size > 0 ? array_back(&scanner->heredocs) : NULL;
+    bool pending = heredoc && !heredoc->started && heredoc->delimiter.size > 0;
+    bool body_due = valid_symbols[HEREDOC_BODY_BEGINNING] || valid_symbols[SIMPLE_HEREDOC_BODY];
+
+    // The terminator of the line has been read: the body starts here.
+    if (pending && scanner->saw_terminator && valid_symbols[DEFERRED_HEREDOC_START]) {
+        scanner->saw_terminator = false;
+        heredoc->is_deferred = true;
+        lexer->mark_end(lexer);
+        return emit(lexer, DEFERRED_HEREDOC_START, handled);
+    }
+
+    bool closing = pending && valid_symbols[HEREDOC_DONE];
+    bool done = !pending && valid_symbols[HEREDOC_DONE] && scanner->deferred_done > 0;
+    // A `<<` on the next line is the start of the body, not another redirect of this command.
+    bool arrow = pending && valid_symbols[HEREDOC_NEWLINE] && valid_symbols[HEREDOC_ARROW];
+    bool newline_matters = pending && !body_due && !valid_symbols[HEREDOC_NEWLINE];
+    if (!closing && !done && !arrow && !newline_matters) {
+        return false;
+    }
+    int32_t c = lexer->lookahead;
+    if (!(c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ';' || c == ')' || c == '`' || lexer->eof(lexer))) {
+        return false;
+    }
+    while (lexer->lookahead == ' ' || lexer->lookahead == '\t' || lexer->lookahead == '\r') {
+        skip(lexer);
+        *skipped = true;
+    }
+    c = lexer->lookahead;
+
+    if (arrow && c == '\n') {
+        *handled = true;
+        return false;
+    }
+    if (done && (c == '\n' || c == ';' || c == ')' || c == '`' || lexer->eof(lexer))) {
+        scanner->deferred_done--;
+        lexer->mark_end(lexer);
+        return emit(lexer, HEREDOC_DONE, handled);
+    }
+    // `if cat <<EOF; then`: the redirect ends here and the body follows the line.
+    if (closing && c == ';') {
+        lexer->mark_end(lexer);
+        advance(lexer);
+        *handled = true;
+        if (!scan_closing_word(lexer)) {
+            return false;
+        }
+        lexer->result_symbol = HEREDOC_DONE;
+        return true;
+    }
+    if (!newline_matters || c != '\n') {
+        return false;
+    }
+
+    if (heredoc->is_queued && valid_symbols[HEREDOC_NEXT_NEWLINE]) {
+        advance(lexer);
+        lexer->mark_end(lexer);
+        heredoc->is_queued = false;
+        return emit(lexer, HEREDOC_NEXT_NEWLINE, handled);
+    }
+    // Where the newline ends a command, it is read as that and the body starts behind it.
+    if (valid_symbols[NEWLINE]) {
+        advance(lexer);
+        lexer->mark_end(lexer);
+        scanner->saw_terminator = true;
+        return emit(lexer, NEWLINE, handled);
+    }
+    // Where a command or a case pattern may start, as behind `{`, `then` or `;;`, and so not inside a quoted string.
+    if ((valid_symbols[VARIABLE_NAME] || valid_symbols[ESAC]) && valid_symbols[DEFERRED_HEREDOC_START]) {
+        advance(lexer);
+        lexer->mark_end(lexer);
+        heredoc->is_deferred = true;
+        return emit(lexer, DEFERRED_HEREDOC_START, handled);
+    }
+    return false;
+}
+
 static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
+    bool remaining[ERROR_RECOVERY + 1];
+
     // only where no extglob pattern can start: the rest is handled below
     if (valid_symbols[EXTGLOB_TAIL] && !in_error_recovery(valid_symbols) &&
         (lexer->lookahead == ']' || lexer->lookahead == '/' || lexer->lookahead == '_' || iswdigit(lexer->lookahead))) {
@@ -608,6 +776,21 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         }
     }
 
+    if (!in_error_recovery(valid_symbols) && (scanner->heredocs.size > 0 || scanner->deferred_done > 0)) {
+        bool handled = false;
+        bool skipped = false;
+        bool result = scan_heredoc_layout(scanner, lexer, valid_symbols, &handled, &skipped);
+        if (handled) {
+            return result;
+        }
+        if (skipped) {
+            // Nothing that sticks to the previous token can follow blanks.
+            memcpy(remaining, valid_symbols, sizeof(remaining));
+            remaining[CONCAT] = remaining[IMMEDIATE_DOUBLE_HASH] = remaining[EMPTY_VALUE] = false;
+            valid_symbols = remaining;
+        }
+    }
+
     if ((valid_symbols[HEREDOC_BODY_BEGINNING] || valid_symbols[SIMPLE_HEREDOC_BODY]) && scanner->heredocs.size > 0 &&
         !array_back(&scanner->heredocs)->started && !in_error_recovery(valid_symbols)) {
         return scan_heredoc_content(scanner, lexer, HEREDOC_BODY_BEGINNING, SIMPLE_HEREDOC_BODY);
@@ -616,7 +799,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     if (valid_symbols[HEREDOC_END] && scanner->heredocs.size > 0) {
         Heredoc *heredoc = array_back(&scanner->heredocs);
         if (scan_heredoc_end_identifier(heredoc, lexer)) {
-            truncate_heredocs(scanner, scanner->heredocs.size - 1);
+            finish_heredoc(scanner);
             lexer->result_symbol = HEREDOC_END;
             return true;
         }
@@ -627,9 +810,14 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
         return scan_heredoc_content(scanner, lexer, HEREDOC_CONTENT, HEREDOC_END);
     }
 
-    if (valid_symbols[HEREDOC_START] && !in_error_recovery(valid_symbols) && scanner->heredocs.size > 0) {
+    bool next = valid_symbols[HEREDOC_START_NEXT];
+    if ((valid_symbols[HEREDOC_START] || next) && !in_error_recovery(valid_symbols) && scanner->heredocs.size > 0) {
         if (!scan_heredoc_start(array_back(&scanner->heredocs), lexer)) {
             return false;
+        }
+        if (next) {
+            lexer->result_symbol = HEREDOC_START_NEXT;
+            queue_heredoc(scanner);
         }
         return serialized_size(scanner) <= TREE_SITTER_SERIALIZATION_BUFFER_SIZE;
     }
@@ -782,7 +970,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
             advance(lexer);
             if (lexer->lookahead == '<') {
                 advance(lexer);
-                if (serialized_size(scanner) + 3 + sizeof(uint32_t) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) {
+                if (serialized_size(scanner) + 5 + sizeof(uint32_t) > TREE_SITTER_SERIALIZATION_BUFFER_SIZE) {
                     return false;
                 }
                 if (lexer->lookahead == '-') {

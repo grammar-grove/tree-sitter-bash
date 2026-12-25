@@ -1,0 +1,198 @@
+================================================================================
+Two heredocs of one command
+================================================================================
+
+cat <<A <<-B >f
+1
+A
+	2
+	B
+echo
+
+--------------------------------------------------------------------------------
+
+(program
+  (redirected_statement
+    (command
+      (command_name
+        (word)))
+    (heredoc_redirect
+      (heredoc_start)
+      (heredoc_redirect
+        (heredoc_start))
+      (file_redirect
+        (word))
+      (heredoc_body)
+      (heredoc_end)
+      (heredoc_body)
+      (heredoc_end)))
+  (command
+    (command_name
+      (word))))
+
+================================================================================
+A group that ends behind the heredoc body
+================================================================================
+
+cat <<E || {
+body $x
+E
+  echo no
+}
+echo
+
+--------------------------------------------------------------------------------
+
+(program
+  (redirected_statement
+    (command
+      (command_name
+        (word)))
+    (heredoc_redirect
+      (heredoc_start)
+      (compound_statement
+        (heredoc_body
+          (simple_expansion
+            (variable_name))
+          (heredoc_content))
+        (heredoc_end)
+        (command
+          (command_name
+            (word))
+          (word)))))
+  (command
+    (command_name
+      (word))))
+
+================================================================================
+A loop whose body starts behind the heredoc body
+================================================================================
+
+cat <<E | while read x; do
+body
+E
+  echo
+done
+
+--------------------------------------------------------------------------------
+
+(program
+  (redirected_statement
+    (command
+      (command_name
+        (word)))
+    (heredoc_redirect
+      (heredoc_start)
+      (pipeline
+        (while_statement
+          (command
+            (command_name
+              (word))
+            (word))
+          (do_group
+            (heredoc_body)
+            (heredoc_end)
+            (command
+              (command_name
+                (word)))))))))
+
+================================================================================
+Heredoc in the condition of an if
+================================================================================
+
+if cat <<E; then
+body
+E
+  echo
+fi
+
+--------------------------------------------------------------------------------
+
+(program
+  (if_statement
+    (redirected_statement
+      (command
+        (command_name
+          (word)))
+      (heredoc_redirect
+        (heredoc_start)))
+    (heredoc_body)
+    (heredoc_end)
+    (command
+      (command_name
+        (word)))))
+
+================================================================================
+Heredoc before the end of a group
+================================================================================
+
+{ cat <<E; }
+body
+E
+echo
+
+--------------------------------------------------------------------------------
+
+(program
+  (compound_statement
+    (redirected_statement
+      (command
+        (command_name
+          (word)))
+      (heredoc_redirect
+        (heredoc_start))))
+  (heredoc_body)
+  (heredoc_end)
+  (command
+    (command_name
+      (word))))
+
+================================================================================
+Heredoc in a case item
+================================================================================
+
+case x in
+a) cat <<E ;;
+body
+E
+esac
+
+--------------------------------------------------------------------------------
+
+(program
+  (case_statement
+    (word)
+    (case_item
+      (word)
+      (redirected_statement
+        (command
+          (command_name
+            (word)))
+        (heredoc_redirect
+          (heredoc_start))))
+    (heredoc_body)
+    (heredoc_end)))
+
+================================================================================
+Arguments, then a list behind a heredoc
+================================================================================
+
+cat <<E arg && echo
+body
+E
+
+--------------------------------------------------------------------------------
+
+(program
+  (redirected_statement
+    (command
+      (command_name
+        (word)))
+    (heredoc_redirect
+      (heredoc_start)
+      (word)
+      (command
+        (command_name
+          (word)))
+      (heredoc_body)
+      (heredoc_end))))

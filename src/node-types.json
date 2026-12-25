@@ -2339,6 +2339,10 @@
             "named": true
           },
           {
+            "type": "heredoc_redirect",
+            "named": true
+          },
+          {
             "type": "herestring_redirect",
             "named": true
           }
