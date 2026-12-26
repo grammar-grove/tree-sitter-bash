@@ -20,9 +20,7 @@ pins it by commit. Versions are GitHub tags and releases; it is not published to
 
 - Only as many heredocs can wait for their bodies as fit in tree-sitter's 1 KB of scanner state, about 80 short ones.
 - Two heredocs on one line must belong to the same command: `cat <<A <<B` parses, `cat <<A && cat <<B` does not.
-- A command that starts on the heredoc line may end after the body, as in `cat <<E || {`, but not when a pipeline that
-  goes on behind the body has a heredoc of its own, and words between the delimiter and an `||`, `&&` or `|` that ends
-  the line, as in `cat <<E arg ||`, are not parsed.
+- A redirect behind an argument that follows a heredoc delimiter, as in `cat <<E arg >f`, is an error.
 - A heredoc ends at a delimiter line followed by `)` or a backtick even outside a command substitution, where Bash would
   keep reading.
 - A `case` pattern that starts with a bracket expression followed by an expansion, `[+-]${flags}o)`, does not parse:
